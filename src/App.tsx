@@ -7,8 +7,6 @@ import {
   Layers, Grid3X3, ShowerHead, UtensilsCrossed, Trees, Building2,
   type LucideIcon
 } from 'lucide-react';
-
-// ==================== CUSTOM HOOKS ====================
 function useIntersectionObserver(options = {}) {
   const [isVisible, setIsVisible] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -33,8 +31,6 @@ function useIntersectionObserver(options = {}) {
 
   return [ref, isVisible] as const;
 }
-
-// Tracks 0→1 progress as element scrolls from bottom of viewport to top
 function useScrollProgress() {
   const ref = useRef<HTMLDivElement>(null);
   const [progress, setProgress] = useState(0);
@@ -45,7 +41,6 @@ function useScrollProgress() {
     const onScroll = () => {
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight;
-      // progress = 0 when bottom of element enters from bottom, 1 when top reaches top
       const raw = 1 - rect.bottom / (vh + rect.height);
       setProgress(Math.min(1, Math.max(0, raw)));
     };
@@ -56,8 +51,6 @@ function useScrollProgress() {
 
   return { ref, progress };
 }
-
-// Triggers once when element enters viewport, returns 0→1 eased progress
 function useEnterProgress(start = 0.15) {
   const ref = useRef<HTMLDivElement>(null);
   const [progress, setProgress] = useState(0);
@@ -68,7 +61,6 @@ function useEnterProgress(start = 0.15) {
     const onScroll = () => {
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight;
-      // starts animating when element top crosses `start * vh` from bottom
       const entered = (vh - rect.top) / (vh * (1 - start));
       setProgress(Math.min(1, Math.max(0, entered)));
     };
@@ -139,8 +131,6 @@ function useParallax(speed = 0.5) {
 
   return { ref, offset };
 }
-
-// ==================== ANIMATED COMPONENTS ====================
 interface AnimatedSectionProps {
   children: React.ReactNode;
   className?: string;
@@ -149,30 +139,79 @@ interface AnimatedSectionProps {
 }
 
 function AnimatedSection({ children, className = '', delay = 0, animation = 'fadeUp' }: AnimatedSectionProps) {
-  const [ref, isVisible] = useIntersectionObserver();
+  const ref = useRef<HTMLDivElement>(null);
+  const [isVisible, setIsVisible] = useState(false);
 
-  const animations = {
-    fadeUp: 'translate-y-16 opacity-0',
-    fadeLeft: '-translate-x-16 opacity-0',
-    fadeRight: 'translate-x-16 opacity-0',
-    scale: 'scale-75 opacity-0',
-    rotate: 'rotate-12 scale-90 opacity-0',
-    flip: 'rotateY-90 opacity-0',
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setIsVisible(true);
+    }, { threshold: 0.1 });
+    observer.observe(el);
+    return () => observer.unobserve(el);
+  }, []);
+
+  const getTransform = () => {
+    if (isVisible) return 'perspective(800px) translateY(0px) translateX(0px) rotateX(0deg) rotateY(0deg) scale(1)';
+    switch (animation) {
+      case 'fadeLeft': return 'perspective(800px) translateX(-50px) rotateY(20deg) scale(0.95)';
+      case 'fadeRight': return 'perspective(800px) translateX(50px) rotateY(-20deg) scale(0.95)';
+      case 'scale': return 'perspective(800px) scale(0.75) rotateX(10deg)';
+      case 'rotate': return 'perspective(800px) rotate(8deg) rotateX(10deg) scale(0.9)';
+      case 'flip': return 'perspective(800px) rotateY(-90deg)';
+      default: return 'perspective(800px) translateY(50px) rotateX(15deg) scale(0.97)';
+    }
   };
 
   return (
     <div
       ref={ref}
-      className={`transition-all duration-700 ease-out ${className} ${isVisible ? 'translate-y-0 translate-x-0 scale-100 rotate-0 opacity-100' : animations[animation]
-        }`}
-      style={{ transitionDelay: `${delay}ms` }}
+      className={`${className}`}
+      style={{
+        opacity: isVisible ? 1 : 0,
+        transform: getTransform(),
+        transition: `opacity 0.65s cubic-bezier(0.16,1,0.3,1) ${delay}ms, transform 0.65s cubic-bezier(0.16,1,0.3,1) ${delay}ms`,
+        transformOrigin: 'center bottom',
+      }}
     >
       {children}
     </div>
   );
 }
 
-// Grows from small → full size as it enters viewport
+function Reveal3D({ children, className = '', delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [triggered, setTriggered] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => {
+      if (el.getBoundingClientRect().top < window.innerHeight + 50) {
+        setTriggered(true);
+        window.removeEventListener('scroll', check);
+      }
+    };
+    const raf = requestAnimationFrame(() => { check(); window.addEventListener('scroll', check, { passive: true }); });
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('scroll', check); };
+  }, []);
+
+  return (
+    <div ref={ref} className={className}
+      style={{
+        opacity: triggered ? 1 : 0,
+        transform: triggered
+          ? 'perspective(500px) translateZ(0px) rotateX(0deg)'
+          : 'perspective(500px) translateZ(-80px) rotateX(25deg)',
+        transition: `opacity 0.55s cubic-bezier(0.16,1,0.3,1) ${delay}ms, transform 0.55s cubic-bezier(0.16,1,0.3,1) ${delay}ms`,
+        transformOrigin: 'center center',
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 function ScaleOnScroll({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [triggered, setTriggered] = useState(false);
@@ -197,8 +236,11 @@ function ScaleOnScroll({ children, className = '' }: { children: React.ReactNode
     <div ref={ref} className={className}
       style={{
         opacity: triggered ? 1 : 0,
-        transform: triggered ? 'scale(1)' : 'scale(0.9)',
-        transition: 'opacity 0.6s ease, transform 0.6s ease',
+        transform: triggered
+          ? 'perspective(800px) scale(1) rotateX(0deg)'
+          : 'perspective(800px) scale(0.85) rotateX(12deg)',
+        transition: 'opacity 0.7s cubic-bezier(0.16,1,0.3,1), transform 0.7s cubic-bezier(0.16,1,0.3,1)',
+        transformOrigin: 'center bottom',
       }}
     >
       {children}
@@ -206,7 +248,6 @@ function ScaleOnScroll({ children, className = '' }: { children: React.ReactNode
   );
 }
 
-// Slides up + fades in as it enters
 function SlideUpOnScroll({ children, className = '', distance = 40 }: { children: React.ReactNode; className?: string; distance?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [triggered, setTriggered] = useState(false);
@@ -231,16 +272,17 @@ function SlideUpOnScroll({ children, className = '', distance = 40 }: { children
     <div ref={ref} className={className}
       style={{
         opacity: triggered ? 1 : 0,
-        transform: triggered ? 'translateY(0px)' : `translateY(${distance}px)`,
-        transition: 'opacity 0.6s ease, transform 0.6s ease',
+        transform: triggered
+          ? 'perspective(600px) translateY(0px) rotateX(0deg)'
+          : `perspective(600px) translateY(${distance}px) rotateX(8deg)`,
+        transition: 'opacity 0.65s cubic-bezier(0.16,1,0.3,1), transform 0.65s cubic-bezier(0.16,1,0.3,1)',
+        transformOrigin: 'center bottom',
       }}
     >
       {children}
     </div>
   );
 }
-
-// Children fall in one by one as section scrolls into view
 function StaggerFall({ children, className = '', staggerMs = 100 }: {
   children: React.ReactNode;
   className?: string;
@@ -260,8 +302,6 @@ function StaggerFall({ children, className = '', staggerMs = 100 }: {
         window.removeEventListener('scroll', check);
       }
     };
-
-    // Defer until after first paint so getBoundingClientRect is accurate
     const raf = requestAnimationFrame(() => {
       check();
       window.addEventListener('scroll', check, { passive: true });
@@ -282,8 +322,11 @@ function StaggerFall({ children, className = '', staggerMs = 100 }: {
           key={i}
           style={{
             opacity: triggered ? 1 : 0,
-            transform: triggered ? 'translateY(0px)' : 'translateY(30px)',
-            transition: `opacity 0.5s ease ${i * 80}ms, transform 0.5s ease ${i * 80}ms`,
+            transform: triggered
+              ? 'perspective(700px) translateY(0px) rotateX(0deg) scale(1)'
+              : 'perspective(700px) translateY(40px) rotateX(15deg) scale(0.95)',
+            transition: `opacity 0.6s cubic-bezier(0.16,1,0.3,1) ${i * 90}ms, transform 0.6s cubic-bezier(0.16,1,0.3,1) ${i * 90}ms`,
+            transformOrigin: 'center bottom',
           }}
         >
           {child}
@@ -292,8 +335,6 @@ function StaggerFall({ children, className = '', staggerMs = 100 }: {
     </div>
   );
 }
-
-// Word-by-word text reveal on scroll
 function ScrollWords({ text, className = '', tag }: {
   text: string;
   className?: string;
@@ -321,14 +362,18 @@ function ScrollWords({ text, className = '', tag }: {
   }, []);
 
   return (
-    <Tag ref={ref} className={className} style={{ display: 'inline' }}>
+    <Tag ref={ref} className={className} style={{ display: 'inline', perspective: '600px' }}>
       {words.map((word, i) => (
         <span key={i} style={{
           display: 'inline-block',
           opacity: triggered ? 1 : 0,
-          transform: triggered ? 'translateY(0)' : 'translateY(16px)',
-          transition: `opacity 0.4s ease ${i * 55}ms, transform 0.4s ease ${i * 55}ms`,
+          transform: triggered
+            ? 'translateY(0px) rotateX(0deg)'
+            : 'translateY(20px) rotateX(-40deg)',
+          transition: `opacity 0.45s cubic-bezier(0.16,1,0.3,1) ${i * 60}ms, transform 0.45s cubic-bezier(0.16,1,0.3,1) ${i * 60}ms`,
           marginRight: '0.25em',
+          transformOrigin: 'center bottom',
+          backfaceVisibility: 'hidden',
         }}>
           {word}
         </span>
@@ -336,8 +381,6 @@ function ScrollWords({ text, className = '', tag }: {
     </Tag>
   );
 }
-
-// Horizontal split — left from left, right from right
 function SplitReveal({ left, right, className = '' }: { left: React.ReactNode; right: React.ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [triggered, setTriggered] = useState(false);
@@ -360,16 +403,29 @@ function SplitReveal({ left, right, className = '' }: { left: React.ReactNode; r
 
   return (
     <div ref={ref} className={`grid md:grid-cols-2 gap-8 ${className}`}>
-      <div style={{ opacity: triggered ? 1 : 0, transform: triggered ? 'translateX(0)' : 'translateX(-60px)', transition: 'opacity 0.7s ease, transform 0.7s ease' }}>
+      <div style={{
+        opacity: triggered ? 1 : 0,
+        transform: triggered
+          ? 'perspective(900px) translateX(0px) rotateY(0deg)'
+          : 'perspective(900px) translateX(-60px) rotateY(-18deg)',
+        transition: 'opacity 0.8s cubic-bezier(0.16,1,0.3,1), transform 0.8s cubic-bezier(0.16,1,0.3,1)',
+        transformOrigin: 'right center',
+      }}>
         {left}
       </div>
-      <div style={{ opacity: triggered ? 1 : 0, transform: triggered ? 'translateX(0)' : 'translateX(60px)', transition: 'opacity 0.7s ease 0.1s, transform 0.7s ease 0.1s' }}>
+      <div style={{
+        opacity: triggered ? 1 : 0,
+        transform: triggered
+          ? 'perspective(900px) translateX(0px) rotateY(0deg)'
+          : 'perspective(900px) translateX(60px) rotateY(18deg)',
+        transition: 'opacity 0.8s cubic-bezier(0.16,1,0.3,1) 0.1s, transform 0.8s cubic-bezier(0.16,1,0.3,1) 0.1s',
+        transformOrigin: 'left center',
+      }}>
         {right}
       </div>
     </div>
   );
 }
-// Number counter — animates up on mount if visible, or when scrolled into view
 function ScrollCountUp({ end, suffix = '', className = '' }: { end: number; suffix?: string; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [current, setCurrent] = useState(0);
@@ -382,7 +438,6 @@ function ScrollCountUp({ end, suffix = '', className = '' }: { end: number; suff
     const startTime = performance.now();
     const tick = (now: number) => {
       const progress = Math.min((now - startTime) / duration, 1);
-      // ease-out cubic
       const ease = 1 - Math.pow(1 - progress, 3);
       setCurrent(Math.round(ease * end));
       if (progress < 1) requestAnimationFrame(tick);
@@ -393,15 +448,11 @@ function ScrollCountUp({ end, suffix = '', className = '' }: { end: number; suff
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-
-    // Check if already visible on mount
     const rect = el.getBoundingClientRect();
     if (rect.top < window.innerHeight) {
       runAnimation();
       return;
     }
-
-    // Otherwise wait for scroll
     const onScroll = () => {
       const r = el.getBoundingClientRect();
       if (r.top < window.innerHeight * 0.9) {
@@ -596,8 +647,6 @@ function CountUp({ end, duration = 2000, suffix = '' }: { end: number; duration?
 
   return <span ref={ref as React.RefObject<HTMLSpanElement>}>{count}{suffix}</span>;
 }
-
-// ==================== NAVIGATION ====================
 const navigationItems = [
   { name: 'Home', href: '#home' },
   { name: 'About Us', href: '#about' },
@@ -736,8 +785,6 @@ function Navigation() {
     </nav>
   );
 }
-
-// ==================== HERO SLIDER ====================
 const heroSlides = [
   {
     title: 'Crafting Excellence',
@@ -773,7 +820,7 @@ function HeroSlider() {
 
   return (
     <section id="home" className="relative h-screen overflow-hidden">
-      {/* Background Images with 3D Parallax */}
+      { }
       {heroSlides.map((slide, index) => (
         <div
           key={index}
@@ -794,7 +841,7 @@ function HeroSlider() {
         </div>
       ))}
 
-      {/* 3D Floating Tiles */}
+      { }
       <div className="absolute inset-0 pointer-events-none">
         {[...Array(8)].map((_, i) => (
           <FloatingElement
@@ -812,7 +859,7 @@ function HeroSlider() {
         ))}
       </div>
 
-      {/* Animated Grid Pattern */}
+      { }
       <div
         className="absolute inset-0 opacity-10"
         style={{
@@ -825,7 +872,7 @@ function HeroSlider() {
         }}
       />
 
-      {/* Content */}
+      { }
       <div
         className="relative h-full flex items-center justify-center text-center px-4"
         style={{
@@ -861,7 +908,7 @@ function HeroSlider() {
         </div>
       </div>
 
-      {/* Slide Indicators */}
+      { }
       <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex gap-3">
         {heroSlides.map((_, index) => (
           <button
@@ -873,7 +920,7 @@ function HeroSlider() {
         ))}
       </div>
 
-      {/* Scroll Indicator */}
+      { }
       <div className="absolute bottom-10 right-10 hidden md:flex flex-col items-center gap-2 animate-float">
         <div className="w-8 h-14 rounded-full border-2 border-white/30 p-2">
           <div className="w-1.5 h-3 bg-white rounded-full animate-scroll-dot mx-auto" />
@@ -885,8 +932,6 @@ function HeroSlider() {
     </section>
   );
 }
-
-// ==================== ABOUT US ====================
 const stats = [
   { value: 25, label: 'Years Experience', suffix: '+' },
   { value: 50, label: 'Countries Served', suffix: '+' },
@@ -924,7 +969,7 @@ const features = [
 function AboutSection() {
   return (
     <section id="about" className="relative py-24 md:py-32 bg-white overflow-hidden">
-      {/* Animated Background Pattern */}
+      { }
       <div className="absolute inset-0 opacity-5">
         <div
           className="absolute inset-0 animate-pattern-move"
@@ -940,15 +985,15 @@ function AboutSection() {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
-        {/* Header — words reveal on scroll */}
+        { }
         <div className="text-center mb-16">
-          <SlideUpOnScroll>
+          <Reveal3D>
             <p className="text-secondary text-sm tracking-[0.3em] uppercase mb-4 inline-flex items-center gap-2">
               <span className="w-8 h-px bg-secondary" />
               About Luxora Ceramica
               <span className="w-8 h-px bg-secondary" />
             </p>
-          </SlideUpOnScroll>
+          </Reveal3D>
 
           <div className="font-display text-4xl md:text-5xl text-gray-900 mb-6 leading-tight">
             <ScrollWords text="Crafting Excellence Since 1999" className="font-display text-4xl md:text-5xl text-gray-900" tag="h2" />
@@ -967,21 +1012,7 @@ function AboutSection() {
           </SlideUpOnScroll>
         </div>
 
-        {/* Stats — scale in from small on scroll */}
-        <StaggerFall className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-20">
-          {stats.map((stat) => (
-            <TiltCard key={stat.label} intensity={10} className="bg-white rounded-2xl p-6 shadow-lg border border-gray-100">
-              <div className="text-center">
-                <div className="font-display text-4xl md:text-5xl bg-gradient-to-br from-primary to-primary-light bg-clip-text text-transparent mb-2">
-                  <ScrollCountUp end={stat.value} suffix={stat.suffix} />
-                </div>
-                <div className="text-gray-500 text-sm">{stat.label}</div>
-              </div>
-            </TiltCard>
-          ))}
-        </StaggerFall>
-
-        {/* Features — fall in staggered */}
+        { }
         <StaggerFall className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-16">
           {features.map((feature) => (
             <TiltCard key={feature.title} intensity={12} className="bg-white rounded-2xl p-8 shadow-lg border border-gray-100 hover:shadow-2xl transition-shadow">
@@ -1002,7 +1033,7 @@ function AboutSection() {
           ))}
         </StaggerFall>
 
-        {/* Images — split reveal from sides */}
+        { }
         <SplitReveal
           left={
             <div className="relative rounded-2xl overflow-hidden h-96 group cursor-pointer">
@@ -1045,8 +1076,6 @@ function AboutSection() {
     </section>
   );
 }
-
-// ==================== PRODUCTS COLLECTION ====================
 const collections = [
   {
     title: 'Marble Collection',
@@ -1098,7 +1127,7 @@ function CollectionSection() {
 
   return (
     <section id="collection" className="py-24 md:py-32 gradient-primary relative overflow-hidden">
-      {/* 3D Animated Background */}
+      { }
       <div className="absolute inset-0 overflow-hidden">
         {[...Array(5)].map((_, i) => (
           <div
@@ -1117,7 +1146,7 @@ function CollectionSection() {
         ))}
       </div>
 
-      {/* Moving Grid Lines */}
+      { }
       <div
         className="absolute inset-0 opacity-10"
         style={{
@@ -1131,13 +1160,13 @@ function CollectionSection() {
       />
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
+        { }
         <div className="text-center mb-16">
-          <SlideUpOnScroll>
+          <Reveal3D>
             <p className="text-secondary-light text-sm tracking-[0.3em] uppercase mb-4">
               Our Collections
             </p>
-          </SlideUpOnScroll>
+          </Reveal3D>
           <div className="font-display text-4xl md:text-5xl text-white mb-6">
             <ScrollWords text="Discover Premium Tiles" className="font-display text-4xl md:text-5xl text-white" tag="h2" />
           </div>
@@ -1148,7 +1177,7 @@ function CollectionSection() {
           </SlideUpOnScroll>
         </div>
 
-        {/* Collections Grid */}
+        { }
         <StaggerFall className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {collections.map((collection, index) => (
             <TiltCard
@@ -1157,14 +1186,14 @@ function CollectionSection() {
               className={`relative rounded-2xl overflow-hidden aspect-[4/3] cursor-pointer transition-all duration-500 ${hoveredCard === index ? 'ring-2 ring-secondary shadow-2xl' : ''
                 }`}
             >
-              {/* Image */}
+              { }
               <img
                 src={collection.image}
                 alt={collection.title}
                 className="w-full h-full object-cover transition-transform duration-700"
               />
 
-              {/* Gradient Overlay */}
+              { }
               <div
                 className="absolute inset-0 transition-opacity duration-300"
                 style={{
@@ -1172,7 +1201,7 @@ function CollectionSection() {
                 }}
               />
 
-              {/* Animated Corner Accents */}
+              { }
               <div className="absolute top-4 left-4 w-12 h-12 border-l-2 border-t-2 border-white/50 transition-all duration-300 opacity-0 group-hover:opacity-100"
                 style={{ borderColor: collection.color }}
               />
@@ -1180,7 +1209,7 @@ function CollectionSection() {
                 style={{ borderColor: collection.color }}
               />
 
-              {/* Content */}
+              { }
               <div className="absolute inset-0 p-6 flex flex-col justify-end z-10">
                 <div className="transform transition-all duration-300">
                   <span className="inline-block px-3 py-1 rounded-full text-white text-xs font-medium mb-2"
@@ -1194,7 +1223,7 @@ function CollectionSection() {
                   <p className="text-white/80 text-sm">{collection.description}</p>
                 </div>
 
-                {/* Hover Button */}
+                { }
                 <div className="mt-4 opacity-0 transform translate-y-4 transition-all duration-300">
                   <button className="flex items-center gap-2 text-white font-medium group/btn">
                     <span className="relative overflow-hidden">
@@ -1206,7 +1235,7 @@ function CollectionSection() {
                 </div>
               </div>
 
-              {/* Shine Effect */}
+              { }
               <div
                 className="absolute inset-0 opacity-0 hover:opacity-100 transition-opacity duration-300 z-20 pointer-events-none"
                 style={{
@@ -1217,7 +1246,7 @@ function CollectionSection() {
           ))}
         </StaggerFall>
 
-        {/* View All Button */}
+        { }
         <SlideUpOnScroll className="text-center mt-12">
           <MagneticButton className="inline-flex items-center gap-2 px-8 py-4 rounded-full border-2 border-secondary text-secondary font-medium hover:bg-secondary hover:text-white transition-all">
             View All Collections
@@ -1228,8 +1257,6 @@ function CollectionSection() {
     </section>
   );
 }
-
-// ==================== CATALOGUE SECTION ====================
 const catalogueCategories: { name: string; count: number; icon: LucideIcon }[] = [
   { name: 'Wall Tiles', count: 450, icon: Layers },
   { name: 'Floor Tiles', count: 380, icon: Grid3X3 },
@@ -1286,11 +1313,11 @@ function CatalogueSection() {
 
   return (
     <section id="catalogue" className="py-24 md:py-32 bg-white relative overflow-hidden">
-      {/* Soft background blobs */}
+      { }
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute -top-32 -right-32 w-[500px] h-[500px] rounded-full bg-[#c6a87c]/8 blur-[80px]" />
         <div className="absolute -bottom-32 -left-32 w-[500px] h-[500px] rounded-full bg-[#1a365d]/6 blur-[80px]" />
-        {/* Subtle dot grid */}
+        { }
         <div className="absolute inset-0 opacity-[0.03]"
           style={{
             backgroundImage: 'radial-gradient(#1a365d 1px, transparent 1px)',
@@ -1301,15 +1328,15 @@ function CatalogueSection() {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
-        {/* Header */}
+        { }
         <div className="flex flex-col md:flex-row md:items-end md:justify-between mb-14">
           <div>
-            <SlideUpOnScroll>
+            <Reveal3D>
               <p className="text-secondary text-xs tracking-[0.35em] uppercase mb-3 inline-flex items-center gap-3 font-medium">
                 <span className="w-8 h-px bg-secondary inline-block" />
                 Product Catalogue
               </p>
-            </SlideUpOnScroll>
+            </Reveal3D>
             <div className="font-display text-4xl md:text-5xl text-gray-900 leading-tight mb-1">
               <ScrollWords text="Find Your Perfect Tile" className="font-display text-4xl md:text-5xl text-gray-900" tag="h2" />
             </div>
@@ -1322,7 +1349,7 @@ function CatalogueSection() {
 
         </div>
 
-        {/* Category Pills */}
+        { }
         <SlideUpOnScroll distance={30}>
           <div className="flex flex-wrap gap-2.5 mb-10">
             {catalogueCategories.map((cat) => {
@@ -1348,7 +1375,7 @@ function CatalogueSection() {
           </div>
         </SlideUpOnScroll>
 
-        {/* Products Slider */}
+        { }
         <div
           ref={sliderRef}
           className="flex gap-6 overflow-x-auto pb-4 snap-x snap-mandatory scrollbar-hide -mx-4 px-4"
@@ -1371,7 +1398,7 @@ function CatalogueSection() {
                       {product.tag}
                     </span>
                   )}
-                  {/* Hover overlay */}
+                  { }
                   <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-all duration-300 flex items-end justify-center pb-5 gap-3">
                     <button className="p-2.5 rounded-full bg-white text-[#1a365d] hover:scale-110 transition-transform shadow-lg">
                       <Download className="w-4 h-4" />
@@ -1395,7 +1422,7 @@ function CatalogueSection() {
           ))}
         </div>
 
-        {/* Download CTA */}
+        { }
         <ScaleOnScroll className="mt-14">
           <div className="rounded-2xl overflow-hidden" style={{ background: 'linear-gradient(135deg, #1a365d 0%, #2c5282 60%, #1a365d 100%)' }}>
             <div className="relative px-8 py-10 md:px-12 md:py-12 flex flex-col md:flex-row items-center justify-between gap-6">
@@ -1420,8 +1447,6 @@ function CatalogueSection() {
     </section>
   );
 }
-
-// ==================== WHY CHOOSE US ====================
 const chooseReasons = [
   {
     number: '01',
@@ -1467,7 +1492,7 @@ function WhyChooseSection() {
 
   return (
     <section className="py-24 md:py-32 gradient-dark relative overflow-hidden">
-      {/* 3D Animated Background */}
+      { }
       <div className="absolute inset-0">
         <div
           className="absolute top-1/4 -left-20 w-[600px] h-[600px] rounded-full blur-3xl animate-blob"
@@ -1483,7 +1508,7 @@ function WhyChooseSection() {
         />
       </div>
 
-      {/* Moving Grid */}
+      { }
       <div
         className="absolute inset-0 opacity-5"
         style={{
@@ -1497,13 +1522,13 @@ function WhyChooseSection() {
       />
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
+        { }
         <div className="text-center mb-16">
-          <AnimatedSection>
+          <Reveal3D>
             <p className="text-secondary-light text-sm tracking-[0.3em] uppercase mb-4">
               Why Choose Us
             </p>
-          </AnimatedSection>
+          </Reveal3D>
           <AnimatedSection delay={100}>
             <h2 className="font-display text-4xl md:text-5xl text-white mb-6">
               The Luxora Difference
@@ -1511,7 +1536,7 @@ function WhyChooseSection() {
           </AnimatedSection>
         </div>
 
-        {/* Reasons Grid */}
+        { }
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
           {chooseReasons.map((reason, index) => (
             <AnimatedSection key={reason.number} delay={index * 100} animation="fadeUp">
@@ -1555,7 +1580,7 @@ function WhyChooseSection() {
           ))}
         </div>
 
-        {/* Testimonial */}
+        { }
         <AnimatedSection delay={300} className="mt-16 text-center">
           <div className="relative inline-block">
             <Quote className="w-16 h-16 text-secondary mx-auto mb-6 opacity-30 animate-pulse-slow" />
@@ -1643,7 +1668,7 @@ function ApplicationsSection() {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
-        {/* Header */}
+        { }
         <div className="text-center mb-12">
           <SlideUpOnScroll>
             <p className="text-[#c6a87c] text-xs tracking-[0.35em] uppercase mb-3 inline-flex items-center gap-3 font-medium">
@@ -1660,10 +1685,10 @@ function ApplicationsSection() {
           </SlideUpOnScroll>
         </div>
 
-        {/* Bento layout */}
+        { }
         <div className="grid lg:grid-cols-5 gap-5">
 
-          {/* Left — tab selector */}
+          { }
           <StaggerFall className="lg:col-span-2 flex flex-col gap-3">
             {applications.map((a, i) => {
               const Icon = a.icon;
@@ -1692,7 +1717,7 @@ function ApplicationsSection() {
             })}
           </StaggerFall>
 
-          {/* Right — detail card */}
+          { }
           <ScaleOnScroll className="lg:col-span-3">
             <div
               className="rounded-2xl p-8 h-full min-h-[320px] flex flex-col justify-between relative overflow-hidden"
@@ -1737,8 +1762,6 @@ function ApplicationsSection() {
     </section>
   );
 }
-
-// ==================== TILES EXPORT ====================
 const exportRegions = [
   { name: 'North America', countries: ['USA', 'Canada', 'Mexico'], flag: '🇺🇸', color: '#2c5282' },
   { name: 'Europe', countries: ['UK', 'Germany', 'France', 'Italy'], flag: '🇪🇺', color: '#c6a87c' },
@@ -1751,7 +1774,7 @@ const exportRegions = [
 function ExportSection() {
   return (
     <section id="export" className="py-24 md:py-32 bg-light relative overflow-hidden">
-      {/* Animated World Map Background */}
+      { }
       <div className="absolute inset-0 opacity-5">
         <div
           className="absolute inset-0 animate-pattern-move"
@@ -1763,13 +1786,13 @@ function ExportSection() {
       </div>
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
+        { }
         <div className="text-center mb-16">
-          <AnimatedSection>
+          <Reveal3D>
             <p className="text-secondary text-sm tracking-[0.3em] uppercase mb-4">
               Global Export
             </p>
-          </AnimatedSection>
+          </Reveal3D>
           <AnimatedSection delay={100}>
             <h2 className="font-display text-4xl md:text-5xl text-gray-900 mb-6">
               Serving 50+ Countries Worldwide
@@ -1783,7 +1806,7 @@ function ExportSection() {
           </AnimatedSection>
         </div>
 
-        {/* Export Stats */}
+        { }
         <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-16">
           {[
             { value: 50, label: 'Countries', suffix: '+' },
@@ -1802,7 +1825,7 @@ function ExportSection() {
           ))}
         </div>
 
-        {/* Regions Grid */}
+        { }
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {exportRegions.map((region, index) => (
             <AnimatedSection key={region.name} delay={index * 100} animation="fadeUp">
@@ -1830,7 +1853,7 @@ function ExportSection() {
           ))}
         </div>
 
-        {/* CTA */}
+        { }
         <AnimatedSection delay={300} className="mt-12 text-center">
           <MagneticButton className="inline-flex items-center gap-2 px-8 py-4 rounded-full gradient-primary text-white font-medium shadow-glow-primary hover:shadow-glow-primary-lg transition-all">
             <Globe className="w-5 h-5 animate-spin-slow" />
@@ -1841,24 +1864,22 @@ function ExportSection() {
     </section>
   );
 }
-
-// ==================== UTILITIES SECTION ====================
 function UtilitiesSection() {
   return (
     <section id="utilities" className="py-24 md:py-32 gradient-primary relative overflow-hidden">
-      {/* Background */}
+      { }
       <div className="absolute inset-0">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] rounded-full bg-white/5 animate-pulse-slow" />
       </div>
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
+        { }
         <div className="text-center mb-16">
-          <AnimatedSection>
+          <Reveal3D>
             <p className="text-secondary-light text-sm tracking-[0.3em] uppercase mb-4">
               Utilities & Tools
             </p>
-          </AnimatedSection>
+          </Reveal3D>
           <AnimatedSection delay={100}>
             <h2 className="font-display text-4xl md:text-5xl text-white mb-6">
               Helpful Resources
@@ -1866,7 +1887,7 @@ function UtilitiesSection() {
           </AnimatedSection>
         </div>
 
-        {/* Utilities Grid */}
+        { }
         <div className="grid md:grid-cols-3 gap-8">
           {[
             { icon: Package, title: 'Packing Details', description: 'Comprehensive packaging specifications for safe transit and storage', href: '#packing' },
@@ -1875,7 +1896,7 @@ function UtilitiesSection() {
           ].map((util, index) => (
             <AnimatedSection key={util.title} delay={index * 100} animation="scale">
               <TiltCard intensity={12} className="group p-8 rounded-2xl glass hover:bg-white/10 transition-all cursor-pointer relative overflow-hidden">
-                {/* Hover Glow */}
+                { }
                 <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500">
                   <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 rounded-full bg-secondary/20 blur-3xl" />
                 </div>
@@ -1899,8 +1920,6 @@ function UtilitiesSection() {
     </section>
   );
 }
-
-// ==================== BLOG ====================
 const blogPosts = [
   {
     title: '2024 Tile Trends: What to Expect',
@@ -1932,14 +1951,14 @@ function BlogSection() {
   return (
     <section id="blog" className="py-24 md:py-32 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
+        { }
         <div className="flex flex-col md:flex-row md:items-end md:justify-between mb-12">
           <div>
-            <AnimatedSection>
+            <Reveal3D>
               <p className="text-secondary text-sm tracking-[0.3em] uppercase mb-4">
                 Latest Insights
               </p>
-            </AnimatedSection>
+            </Reveal3D>
             <AnimatedSection delay={100}>
               <h2 className="font-display text-4xl md:text-5xl text-gray-900">
                 From Our Blog
@@ -1957,7 +1976,7 @@ function BlogSection() {
           </AnimatedSection>
         </div>
 
-        {/* Blog Grid */}
+        { }
         <div className="grid md:grid-cols-3 gap-8">
           {blogPosts.map((post, index) => (
             <AnimatedSection key={post.title} delay={index * 100} animation="fadeUp">
@@ -1976,7 +1995,7 @@ function BlogSection() {
                       {post.category}
                     </span>
                   </div>
-                  {/* Hover overlay */}
+                  { }
                   <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors duration-300" />
                 </div>
                 <time className="text-gray-500 text-sm">{post.date}</time>
@@ -1994,8 +2013,6 @@ function BlogSection() {
     </section>
   );
 }
-
-// ==================== INQUIRY FORM ====================
 function InquiryForm() {
   const [formData, setFormData] = useState({
     name: '',
@@ -2015,7 +2032,7 @@ function InquiryForm() {
 
   return (
     <section id="contact" className="py-24 md:py-32 gradient-dark relative overflow-hidden">
-      {/* Background */}
+      { }
       <div className="absolute inset-0">
         <div
           className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-l from-secondary/10 to-transparent"
@@ -2031,13 +2048,13 @@ function InquiryForm() {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid lg:grid-cols-2 gap-12 lg:gap-20">
-          {/* Left Side */}
+          { }
           <div>
-            <AnimatedSection>
+            <Reveal3D>
               <p className="text-secondary-light text-sm tracking-[0.3em] uppercase mb-4">
                 Get in Touch
               </p>
-            </AnimatedSection>
+            </Reveal3D>
             <AnimatedSection delay={100}>
               <h2 className="font-display text-4xl md:text-5xl text-white mb-6">
                 Send Us an Inquiry
@@ -2050,7 +2067,7 @@ function InquiryForm() {
               </p>
             </AnimatedSection>
 
-            {/* Contact Info */}
+            { }
             <div className="space-y-6">
               {[
                 { icon: Phone, label: 'Phone', value: '+91 81410 33331' },
@@ -2073,7 +2090,7 @@ function InquiryForm() {
             </div>
           </div>
 
-          {/* Right Side - Form */}
+          { }
           <AnimatedSection animation="fadeLeft" delay={200}>
             <div className="bg-white/5 backdrop-blur-lg rounded-2xl p-8 border border-white/10">
               {submitted ? (
@@ -2188,12 +2205,10 @@ function InquiryForm() {
     </section>
   );
 }
-
-// ==================== FOOTER ====================
 function Footer() {
   return (
     <footer className="bg-gray-950 pt-20 pb-8 relative overflow-hidden">
-      {/* Background Pattern */}
+      { }
       <div className="absolute inset-0 opacity-5">
         <div className="absolute inset-0 animate-pattern-move" style={{
           backgroundImage: 'radial-gradient(circle, rgba(255,255,255,0.1) 1px, transparent 1px)',
@@ -2203,7 +2218,7 @@ function Footer() {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16">
-          {/* Logo & About */}
+          { }
           <div>
             <div className="flex items-center gap-3 mb-6 group">
               <div className="w-12 h-12 rounded-lg gradient-secondary flex items-center justify-center shadow-glow-gold group-hover:scale-110 group-hover:rotate-12 transition-all">
@@ -2229,7 +2244,7 @@ function Footer() {
             </div>
           </div>
 
-          {/* Quick Links */}
+          { }
           <div>
             <h4 className="text-white font-semibold mb-6">Quick Links</h4>
             <ul className="space-y-3">
@@ -2244,7 +2259,7 @@ function Footer() {
             </ul>
           </div>
 
-          {/* Products */}
+          { }
           <div>
             <h4 className="text-white font-semibold mb-6">Products</h4>
             <ul className="space-y-3">
@@ -2259,7 +2274,7 @@ function Footer() {
             </ul>
           </div>
 
-          {/* Newsletter */}
+          { }
           <div>
             <h4 className="text-white font-semibold mb-6">Newsletter</h4>
             <p className="text-gray-500 text-sm mb-4">
@@ -2278,7 +2293,7 @@ function Footer() {
           </div>
         </div>
 
-        {/* Bottom Bar */}
+        { }
         <div className="pt-8 border-t border-white/10">
           <div className="flex flex-col md:flex-row justify-between items-center gap-4">
             <p className="text-gray-500 text-sm">
@@ -2297,8 +2312,6 @@ function Footer() {
     </footer>
   );
 }
-
-// ==================== MAIN APP ====================
 function App() {
   return (
     <div className="min-h-screen bg-gray-900 overflow-x-hidden">
@@ -2319,3 +2332,4 @@ function App() {
 }
 
 export default App;
+
